@@ -1,0 +1,11 @@
+-- Exact IEEE-754 binary32/binary64 SIMD specifications for optimized `obspy_signal` kernels.
+
+pub from Rattle.dsp_core.specs use clane_f32, clane_f64, lane_f32, lane_f64
+from RattleIeee.Arithmetic use add, mul
+pub from RattleIeee.Float use Float, Format, binary32, binary64, canonical_nan, canonicalize
+
+abbrev pub prod32 : Float → Float → Float
+prod32 a b = mul binary32 a b
+
+abbrev pub acc64 : Float → Float → Float
+acc64 acc p = add binary64 acc p

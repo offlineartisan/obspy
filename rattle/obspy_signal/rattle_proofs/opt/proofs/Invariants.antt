@@ -1,0 +1,48 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.obspy_opt.crate.given use
+    recstalta_sq_opt-given, stalta_sq_opt-given, xcorr_lags_opt-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub stalta_sq_opt {𝓁} : stalta_sq_opt-given {𝓁, _}
+stalta_sq_opt = record {
+  loop-i0 = λ now. (now.i0 ≤ now.nsta) × (length now.charfct.old ≡ length now.args.charfct.old);
+  loop-i0-measure = λ now. now.nsta - now.i0;
+  loop-i1 = λ now. (now.i1 ≤ now.nlta) × (now.nsta ≤ now.i1) × (length now.charfct.old ≡ length now.args.charfct.old);
+  loop-i1-measure = λ now. now.nlta - now.i1;
+  loop-i2 = λ now. (now.i2 ≤ now.n) × (now.nlta ≤ now.i2) × (length now.charfct.old ≡ length now.args.charfct.old);
+  loop-i2-measure = λ now. now.n - now.i2;
+}
+
+abbrev pub recstalta_sq_opt {𝓁} : recstalta_sq_opt-given {𝓁, _}
+recstalta_sq_opt = record {
+  loop-i = λ now. (now.i ≤ now.n) × (length now.charfct.old ≡ length now.args.charfct.old);
+  loop-i-measure = λ now. now.n - now.i;
+  loop-z = λ now. (now.z ≤ now.zero_end) × (length now.charfct.old ≡ length now.args.charfct.old);
+  loop-z-measure = λ now. now.zero_end - now.z;
+}
+
+abbrev pub xcorr_lags_opt {𝓁} : xcorr_lags_opt-given {𝓁, _}
+xcorr_lags_opt = record {
+  loop-a_neg = λ now. (now.a_neg ≤ now.eff_lag) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-a_neg-measure = λ now. now.eff_lag - now.a_neg;
+  loop-b_neg = λ now. (now.b_neg ≤ now.common_len) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-b_neg-measure = λ now. now.common_len - now.b_neg;
+  loop-a_neg_tail = λ now. (now.a_neg_tail ≤ now.eff_lag) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-a_neg_tail-measure = λ now. now.eff_lag - now.a_neg_tail;
+  loop-b_nt = λ now. (now.b_nt ≤ now.len_nt) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-b_nt-measure = λ now. now.len_nt - now.b_nt;
+  loop-b_z = λ now. (now.b_z ≤ now.n) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-b_z-measure = λ now. now.n - now.b_z;
+  loop-a_pos = λ now. (now.a_pos ≤ now.corp_len) × (now.eff_lag + 1 ≤ now.a_pos) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-a_pos-measure = λ now. now.corp_len - now.a_pos;
+  loop-b_pos = λ now. (now.b_pos ≤ now.common_p) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-b_pos-measure = λ now. now.common_p - now.b_pos;
+  loop-a_pos_tail = λ now. (now.a_pos_tail ≤ now.corp_len) × (now.eff_lag + 1 ≤ now.a_pos_tail) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-a_pos_tail-measure = λ now. now.corp_len - now.a_pos_tail;
+  loop-b_pt = λ now. (now.b_pt ≤ now.len_pt) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-b_pt-measure = λ now. now.len_pt - now.b_pt;
+}

@@ -1,0 +1,29 @@
+load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+rattle_library(
+    name = "obspy_bridge",
+    deps = [
+        "//obspy_signal/base:obspy_base",
+        "//obspy_signal/opt:obspy_opt",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_exports(name = "exports", crate = ":obspy_bridge")
+
+cc_binary(
+    name = "image",
+    linkshared = True,
+    linkopts = ["-fuse-ld=bfd"],
+    tags = ["manual"],
+    deps = [":exports"],
+)
+
+rattle_join(
+    name = "libobspy_signal_rattle.so",
+    crate = ":obspy_bridge",
+    image = ":image",
+    o3 = True,
+    whole_program = True,
+)

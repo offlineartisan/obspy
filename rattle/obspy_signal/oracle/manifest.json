@@ -1,0 +1,16 @@
+{
+  "library": "obspy_signal",
+  "upstream_repo": "https://github.com/obspy/obspy",
+  "upstream_commit": "9079f60",
+  "license": "LGPL-3.0",
+  "regime": "B",
+  "format": "little-endian IEEE-754 f64 (xcorr traces f32, shift i32)",
+  "kernels": [
+    {"name": "stalta", "n": 16384, "nsta": 32, "nlta": 256, "in_file": "inputs/seismic_16k.f64.bin", "golden_file": "golden/stalta_16k.f64.bin"},
+    {"name": "recstalta", "n": 16384, "nsta": 32, "nlta": 256, "in_file": "inputs/seismic_16k.f64.bin", "golden_file": "golden/recstalta_16k.f64.bin"},
+    {"name": "stalta_burst_65k", "n": 65536, "nsta": 32, "nlta": 256, "in_file": "inputs/burst_65k.f64.bin", "golden_file": "golden/stalta_burst_65k.f64.bin"},
+    {"name": "recstalta_burst_65k", "n": 65536, "nsta": 32, "nlta": 256, "in_file": "inputs/burst_65k.f64.bin", "golden_file": "golden/recstalta_burst_65k.f64.bin"},
+    {"name": "aic_simple", "n": 2048, "in_file": "inputs/aic_2048.f64.bin", "golden_file": "golden/aic_2048.f64.bin"},
+    {"name": "x_corr", "n": 1024, "max_lag": 64, "tr1_file": "inputs/xcorr_tr1_1024.f32.bin", "tr2_file": "inputs/xcorr_tr2_1024.f32.bin", "corp_file": "golden/xcorr_corp_129.f64.bin", "shift": -17}
+  ]
+}

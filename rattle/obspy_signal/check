@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="/home/offlineartisan/.t3/worktrees/rattle/rattle-native-3bb53374c6fa6507"
+APP="$ROOT/dsp_flow/obspy_signal/gedk_app"
+PROTO="$ROOT/prototypes"
+
+echo "=== 1. Zero-axiom check (prototypes/obspy_signal/ and prototypes/dsp_core/) ==="
+if grep -rnE '^\s*(pub\s+)?(axiom|postulate)\b|\b(sorry|admit|unproved)\b|proved\s*=\s*False' "$PROTO/obspy_signal/" "$PROTO/dsp_core/"; then
+    echo "FAIL: forbidden proof keyword found" >&2
+    exit 1
+fi
+echo "OK: 0 axioms / 0 unproved"
+
+echo "=== 2. Bazel proofs & tests (--nocache_test_results) ==="
+(cd "$PROTO" && bazel test //obspy_signal/... //dsp_core/... --nocache_test_results && bazel build //obspy_signal:obspy_bridge //obspy_signal:libobspy_signal_rattle.so)
+
+echo "=== 3. Default zero-Rattle offline pure-Rust tests ==="
+(cd "$APP" && cargo test --offline --release)
+
+echo "=== 4. Rattle-enabled parity across all OBSPY_RATTLE modes ==="
+for mode in rust base opt all; do
+    echo "--- OBSPY_RATTLE=$mode ---"
+    (cd "$APP" && OBSPY_RATTLE="$mode" cargo test --offline --release --features rattle)
+done
+
+echo "=== 5. Snapshot intact check ==="
+test -f "$APP/orig_snapshot/dsp.rs"
+
+echo "=== ALL OBSPY_SIGNAL CHECKS PASSED ==="

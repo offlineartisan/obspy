@@ -1,0 +1,300 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Roofline-optimized proved `f32x4`/`f64x4` AVX2 SIMD kernels for `obspy/obspy`
+//! seismic triggers and time-domain cross-correlation (Regime B exact 0 ULP).
+
+use core::ops::{Add, Div, Mul, Sub};
+use core::simd::prelude::*;
+use dsp_core::mul32;
+
+#[inline(always)]
+fn add64(a: f64, b: f64) -> f64 { a.add(b) }
+#[inline(always)]
+fn sub64(a: f64, b: f64) -> f64 { a.sub(b) }
+#[inline(always)]
+fn mul64(a: f64, b: f64) -> f64 { a.mul(b) }
+#[inline(always)]
+fn div64(a: f64, b: f64) -> f64 { a.div(b) }
+#[inline(always)]
+fn f32_to_f64(x: f32) -> f64 {
+    f32x2::from_array([x, 0.0]).cast::<f64>().to_array()[0]
+}
+#[inline(always)]
+fn usize_to_f64(x: usize) -> f64 {
+    u64x2::from_array([x as u64, 0]).cast::<f64>().to_array()[0]
+}
+
+#[inline(always)]
+pub fn xcorr_prod_f32x4(a: f32x4, b: f32x4) -> f32x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f32 result l
+            ≡ specs.prod32 (specs.lane_f32 a l) (specs.lane_f32 b l)
+    }
+{
+    a * b
+}
+
+#[inline(always)]
+pub fn xcorr_acc_f64x4(acc: f64x4, p: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l
+            ≡ specs.acc64 (specs.lane_f64 acc l) (specs.lane_f64 p l)
+    }
+{
+    acc + p
+}
+
+/// Proof-discharged tight sliding STA/LTA from precomputed squared buffer `sq`.
+pub fn stalta_sq_opt(
+    sq: &[f64],
+    charfct: &mut [f64],
+    n: usize,
+    nsta: usize,
+    nlta: usize,
+)
+    requires {
+        (1 ≤ nsta)
+        × (nsta ≤ nlta)
+        × (nlta ≤ n)
+        × (n ≤ length sq.now)
+        × (n ≤ length charfct.old)
+    }
+    ensures { length charfct.new ≡ length charfct.old }
+{
+    let frac = div64(usize_to_f64(nlta), usize_to_f64(nsta));
+    let mut sta: f64 = 0.0;
+    let mut i0: usize = 0;
+    while i0 < nsta {
+        sta = add64(sta, sq[i0]);
+        charfct[i0] = 0.0;
+        i0 += 1;
+    }
+    let mut lta: f64 = sta;
+    let mut i1: usize = nsta;
+    while i1 < nlta {
+        let buf = sq[i1];
+        lta = add64(lta, buf);
+        sta = add64(sta, sub64(buf, sq[i1 - nsta]));
+        charfct[i1] = 0.0;
+        i1 += 1;
+    }
+    charfct[nlta - 1] = mul64(div64(sta, lta), frac);
+    let mut i2: usize = nlta;
+    while i2 < n {
+        let buf = sq[i2];
+        sta = add64(sta, sub64(buf, sq[i2 - nsta]));
+        lta = add64(lta, sub64(buf, sq[i2 - nlta]));
+        charfct[i2] = mul64(div64(sta, lta), frac);
+        i2 += 1;
+    }
+}
+
+/// Proof-discharged tight recursive STA/LTA from precomputed squared buffer `sq`.
+pub fn recstalta_sq_opt(
+    sq: &[f64],
+    charfct: &mut [f64],
+    n: usize,
+    nsta: usize,
+    nlta: usize,
+)
+    requires {
+        (1 ≤ nsta)
+        × (1 ≤ nlta)
+        × (1 ≤ n)
+        × (n ≤ length sq.now)
+        × (n ≤ length charfct.old)
+    }
+    ensures { length charfct.new ≡ length charfct.old }
+{
+    let csta = div64(1.0, usize_to_f64(nsta));
+    let clta = div64(1.0, usize_to_f64(nlta));
+    let one_minus_csta = sub64(1.0, csta);
+    let one_minus_clta = sub64(1.0, clta);
+    let mut sta: f64 = 0.0;
+    let mut lta: f64 = 0.0;
+    charfct[0] = 0.0;
+    let mut i: usize = 1;
+    while i < n {
+        let x2 = sq[i];
+        sta = add64(mul64(csta, x2), mul64(one_minus_csta, sta));
+        lta = add64(mul64(clta, x2), mul64(one_minus_clta, lta));
+        charfct[i] = div64(sta, lta);
+        i += 1;
+    }
+    let zero_end = if nlta < n { nlta } else { 0 };
+    let mut z: usize = 0;
+    while z < zero_end {
+        charfct[z] = 0.0;
+        z += 1;
+    }
+}
+
+/// 4-lag-parallel AVX2 `f32x4`->`f64x4` time-domain cross-correlation preserving exact
+/// left-to-right `b = 0..(n - lag)` summation order per lag (`0 ULP` exact parity).
+pub fn xcorr_lags_opt(
+    tra1: &[f32],
+    tra2: &[f32],
+    corp: &mut [f64],
+    n: usize,
+    eff_lag: usize,
+    corp_len: usize,
+)
+    requires {
+        (eff_lag ≤ n)
+        × (corp_len ≡ 2 * eff_lag + 1)
+        × (n ≤ length tra1.now)
+        × (n ≤ length tra2.now)
+        × (corp_len ≤ length corp.old)
+    }
+    ensures { length corp.new ≡ length corp.old }
+{
+    // Negative lags: a in 0..eff_lag, lag = eff_lag - a (decreasing: lag, lag-1, lag-2, lag-3).
+    // For a..a+4 (a+4 <= eff_lag), lags are l0 = eff_lag-a, l1 = l0-1, l2 = l0-2, l3 = l0-3.
+    // Loading contiguous slice tra2[b + l3 .. b + l3 + 4] gives [l3, l2, l1, l0] in lanes [0,1,2,3]!
+    let mut a_neg: usize = 0;
+    while a_neg + 4 <= eff_lag {
+        let l0 = eff_lag - a_neg;
+        let l3 = l0 - 3;
+        let common_len = n - l0;
+        let mut acc = f64x4::splat(0.0);
+        let mut b_neg: usize = 0;
+        while b_neg < common_len {
+            let t2v = unsafe { f32x4::from_slice_unchecked(tra2.split_at(b_neg + l3).1) };
+            let t1v = f32x4::splat(tra1[b_neg]);
+            let p64 = xcorr_prod_f32x4(t2v, t1v).cast::<f64>();
+            acc = xcorr_acc_f64x4(acc, p64);
+            b_neg += 1;
+        }
+        let lanes = acc.to_array();
+        // Lane 3 = lag l0 (a_neg), Lane 2 = lag l0-1 (a_neg+1), Lane 1 = l0-2 (a_neg+2), Lane 0 = l0-3 (a_neg+3)
+        let c0 = lanes[3];
+        let mut c1 = lanes[2];
+        let mut c2 = lanes[1];
+        let mut c3 = lanes[0];
+        // Tail samples for the shorter lags (at most 1, 2, 3 extra terms in exact order):
+        if common_len < n - (l0 - 1) {
+            c1 = add64(c1, f32_to_f64(mul32(tra2[common_len + (l0 - 1)], tra1[common_len])));
+        }
+        if common_len < n - (l0 - 2) {
+            c2 = add64(c2, f32_to_f64(mul32(tra2[common_len + (l0 - 2)], tra1[common_len])));
+        }
+        if common_len + 1 < n - (l0 - 2) {
+            c2 = add64(c2, f32_to_f64(mul32(tra2[common_len + 1 + (l0 - 2)], tra1[common_len + 1])));
+        }
+        if common_len < n - l3 {
+            c3 = add64(c3, f32_to_f64(mul32(tra2[common_len + l3], tra1[common_len])));
+        }
+        if common_len + 1 < n - l3 {
+            c3 = add64(c3, f32_to_f64(mul32(tra2[common_len + 1 + l3], tra1[common_len + 1])));
+        }
+        if common_len + 2 < n - l3 {
+            c3 = add64(c3, f32_to_f64(mul32(tra2[common_len + 2 + l3], tra1[common_len + 2])));
+        }
+        corp[a_neg] = c0;
+        corp[a_neg + 1] = c1;
+        corp[a_neg + 2] = c2;
+        corp[a_neg + 3] = c3;
+        a_neg += 4;
+    }
+    let mut a_neg_tail: usize = a_neg;
+    while a_neg_tail < eff_lag {
+        let lag = eff_lag - a_neg_tail;
+        let len_nt = n - lag;
+        let mut acc: f64 = 0.0;
+        let mut b_nt: usize = 0;
+        while b_nt < len_nt {
+            acc = add64(acc, f32_to_f64(mul32(tra2[b_nt + lag], tra1[b_nt])));
+            b_nt += 1;
+        }
+        corp[a_neg_tail] = acc;
+        a_neg_tail += 1;
+    }
+
+    // Zero lag: a == eff_lag
+    let mut acc_z: f64 = 0.0;
+    let mut b_z: usize = 0;
+    while b_z < n {
+        acc_z = add64(acc_z, f32_to_f64(mul32(tra2[b_z], tra1[b_z])));
+        b_z += 1;
+    }
+    corp[eff_lag] = acc_z;
+
+    // Positive lags: a in (eff_lag+1)..corp_len, lag = a - eff_lag (increasing: l0, l0+1, l0+2, l0+3).
+    // Loading tra1[b + l0 .. b + l0 + 4] gives [l0, l0+1, l0+2, l0+3] in lanes [0,1,2,3]!
+    let mut a_pos: usize = eff_lag + 1;
+    while a_pos + 4 <= corp_len {
+        let l0 = a_pos - eff_lag;
+        let l3 = l0 + 3;
+        let common_p = n - l3;
+        let mut acc = f64x4::splat(0.0);
+        let mut b_pos: usize = 0;
+        while b_pos < common_p {
+            let t1v = unsafe { f32x4::from_slice_unchecked(tra1.split_at(b_pos + l0).1) };
+            let t2v = f32x4::splat(tra2[b_pos]);
+            let p64 = xcorr_prod_f32x4(t1v, t2v).cast::<f64>();
+            acc = xcorr_acc_f64x4(acc, p64);
+            b_pos += 1;
+        }
+        let lanes = acc.to_array();
+        let mut c0 = lanes[0];
+        let mut c1 = lanes[1];
+        let mut c2 = lanes[2];
+        let c3 = lanes[3];
+        if common_p < n - l0 {
+            c0 = add64(c0, f32_to_f64(mul32(tra1[common_p + l0], tra2[common_p])));
+        }
+        if common_p + 1 < n - l0 {
+            c0 = add64(c0, f32_to_f64(mul32(tra1[common_p + 1 + l0], tra2[common_p + 1])));
+        }
+        if common_p + 2 < n - l0 {
+            c0 = add64(c0, f32_to_f64(mul32(tra1[common_p + 2 + l0], tra2[common_p + 2])));
+        }
+        if common_p < n - (l0 + 1) {
+            c1 = add64(c1, f32_to_f64(mul32(tra1[common_p + (l0 + 1)], tra2[common_p])));
+        }
+        if common_p + 1 < n - (l0 + 1) {
+            c1 = add64(c1, f32_to_f64(mul32(tra1[common_p + 1 + (l0 + 1)], tra2[common_p + 1])));
+        }
+        if common_p < n - (l0 + 2) {
+            c2 = add64(c2, f32_to_f64(mul32(tra1[common_p + (l0 + 2)], tra2[common_p])));
+        }
+        corp[a_pos] = c0;
+        corp[a_pos + 1] = c1;
+        corp[a_pos + 2] = c2;
+        corp[a_pos + 3] = c3;
+        a_pos += 4;
+    }
+    let mut a_pos_tail: usize = a_pos;
+    while a_pos_tail < corp_len {
+        let lag = a_pos_tail - eff_lag;
+        let len_pt = n - lag;
+        let mut acc: f64 = 0.0;
+        let mut b_pt: usize = 0;
+        while b_pt < len_pt {
+            acc = add64(acc, f32_to_f64(mul32(tra1[b_pt + lag], tra2[b_pt])));
+            b_pt += 1;
+        }
+        corp[a_pos_tail] = acc;
+        a_pos_tail += 1;
+    }
+}
+
+#[test]
+fn test_obspy_opt()
+    panics_only_if { ⊤ }
+{
+    let sq: [f64; 8] = [1.0; 8];
+    let mut out: [f64; 8] = [0.0; 8];
+    stalta_sq_opt(&sq, &mut out, 8, 2, 4);
+    assert_eq!(out[3], 1.0);
+    recstalta_sq_opt(&sq, &mut out, 8, 2, 4);
+    assert_eq!(out[0], 0.0);
+    let t1: [f32; 10] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
+    let t2: [f32; 10] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
+    let mut corp: [f64; 9] = [0.0; 9];
+    xcorr_lags_opt(&t1, &t2, &mut corp, 10, 4, 9);
+    assert_eq!(corp[4], 385.0);
+}

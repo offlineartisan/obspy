@@ -1,0 +1,12 @@
+-- Algebraic rational specifications for seismic trigger & correlation kernels (`obspy_signal`).
+
+from reals.Rational.Rat use ℚ, 𝟘, 𝟙, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌, ◌*◌ as ◌*ℚ◌
+
+abbrev pub rec_ema_q : ℚ → ℚ → ℚ → ℚ
+rec_ema_q c x s = c *ℚ x +ℚ (𝟙 -ℚ c) *ℚ s
+
+abbrev pub telescoping_update_q : ℚ → ℚ → ℚ → ℚ
+telescoping_update_q acc x_in x_out = acc +ℚ (x_in -ℚ x_out)
+
+abbrev pub xcorr_term_q : ℚ → ℚ → ℚ
+xcorr_term_q a b = a *ℚ b

@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use simd_f32_op as simd_op32
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use simd_op64
+use Rattle.obspy_opt.crate.needs
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use binary32, binary64
+
+pub ruleset default_tactic = (with_elements, auto, lanes)
+
+pub xcorr_prod_f32x4-returns {𝓁} : needs.xcorr_prod_f32x4-returns-goal {𝓁}
+xcorr_prod_f32x4-returns known l lt =
+    simd_op32 (mul binary32) known.args.a known.args.b known.mul.result l known.mul.ensures.value omega omega
+
+pub xcorr_acc_f64x4-returns {𝓁} : needs.xcorr_acc_f64x4-returns-goal {𝓁}
+xcorr_acc_f64x4-returns known l lt =
+    simd_op64 (add binary64) known.args.acc known.args.p known.add.result l known.add.ensures.value omega omega

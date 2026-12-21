@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.obspy_base.crate.given use
+    recstalta_sq_base-given, stalta_sq_base-given, xcorr_lags_base-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub stalta_sq_base {𝓁} : stalta_sq_base-given {𝓁, _}
+stalta_sq_base = record {
+  loop-i0 = λ now. (now.i0 ≤ now.nsta) × (length now.charfct.old ≡ length now.args.charfct.old);
+  loop-i0-measure = λ now. now.nsta - now.i0;
+  loop-i1 = λ now. (now.i1 ≤ now.nlta) × (now.nsta ≤ now.i1) × (length now.charfct.old ≡ length now.args.charfct.old);
+  loop-i1-measure = λ now. now.nlta - now.i1;
+  loop-i2 = λ now. (now.i2 ≤ now.n) × (now.nlta ≤ now.i2) × (length now.charfct.old ≡ length now.args.charfct.old);
+  loop-i2-measure = λ now. now.n - now.i2;
+}
+
+abbrev pub recstalta_sq_base {𝓁} : recstalta_sq_base-given {𝓁, _}
+recstalta_sq_base = record {
+  loop-i = λ now. (now.i ≤ now.n) × (length now.charfct.old ≡ length now.args.charfct.old);
+  loop-i-measure = λ now. now.n - now.i;
+  loop-z = λ now. (now.z ≤ now.zero_end) × (length now.charfct.old ≡ length now.args.charfct.old);
+  loop-z-measure = λ now. now.zero_end - now.z;
+}
+
+abbrev pub xcorr_lags_base {𝓁} : xcorr_lags_base-given {𝓁, _}
+xcorr_lags_base = record {
+  loop-a = λ now. (now.a ≤ now.corp_len) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-a-measure = λ now. now.corp_len - now.a;
+  loop-b1 = λ now. (now.b1 ≤ now.len1) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-b1-measure = λ now. now.len1 - now.b1;
+  loop-b2 = λ now. (now.b2 ≤ now.len2) × (length now.corp.old ≡ length now.args.corp.old);
+  loop-b2-measure = λ now. now.len2 - now.b2;
+}

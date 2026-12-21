@@ -1,0 +1,172 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Proved scalar baseline kernels for `obspy/obspy` seismic trigger & cross-correlation
+//! (`stalta.c`, `recstalta.c`, `xcorr.c`; Regime B exact 0 ULP).
+
+use core::ops::{Add, Div, Mul, Sub};
+use core::simd::prelude::*;
+use dsp_core::mul32;
+
+#[inline(always)]
+fn add64(a: f64, b: f64) -> f64 { a.add(b) }
+#[inline(always)]
+fn sub64(a: f64, b: f64) -> f64 { a.sub(b) }
+#[inline(always)]
+fn mul64(a: f64, b: f64) -> f64 { a.mul(b) }
+#[inline(always)]
+fn div64(a: f64, b: f64) -> f64 { a.div(b) }
+#[inline(always)]
+fn f32_to_f64(x: f32) -> f64 {
+    f32x2::from_array([x, 0.0]).cast::<f64>().to_array()[0]
+}
+#[inline(always)]
+fn usize_to_f64(x: usize) -> f64 {
+    u64x2::from_array([x as u64, 0]).cast::<f64>().to_array()[0]
+}
+
+/// Classic STA/LTA from precomputed `sq[i] = pow(data[i], 2.0)` (exact 0 ULP).
+pub fn stalta_sq_base(
+    sq: &[f64],
+    charfct: &mut [f64],
+    n: usize,
+    nsta: usize,
+    nlta: usize,
+)
+    requires {
+        (1 ≤ nsta)
+        × (nsta ≤ nlta)
+        × (nlta ≤ n)
+        × (n ≤ length sq.now)
+        × (n ≤ length charfct.old)
+    }
+    ensures { length charfct.new ≡ length charfct.old }
+{
+    let frac = div64(usize_to_f64(nlta), usize_to_f64(nsta));
+    let mut sta: f64 = 0.0;
+    let mut i0: usize = 0;
+    while i0 < nsta {
+        sta = add64(sta, sq[i0]);
+        charfct[i0] = 0.0;
+        i0 += 1;
+    }
+    let mut lta: f64 = sta;
+    let mut i1: usize = nsta;
+    while i1 < nlta {
+        let buf = sq[i1];
+        lta = add64(lta, buf);
+        sta = add64(sta, sub64(buf, sq[i1 - nsta]));
+        charfct[i1] = 0.0;
+        i1 += 1;
+    }
+    charfct[nlta - 1] = mul64(div64(sta, lta), frac);
+    let mut i2: usize = nlta;
+    while i2 < n {
+        let buf = sq[i2];
+        sta = add64(sta, sub64(buf, sq[i2 - nsta]));
+        lta = add64(lta, sub64(buf, sq[i2 - nlta]));
+        charfct[i2] = mul64(div64(sta, lta), frac);
+        i2 += 1;
+    }
+}
+
+/// Recursive STA/LTA from precomputed `sq[i] = pow(data[i], 2.0)` (exact 0 ULP).
+pub fn recstalta_sq_base(
+    sq: &[f64],
+    charfct: &mut [f64],
+    n: usize,
+    nsta: usize,
+    nlta: usize,
+)
+    requires {
+        (1 ≤ nsta)
+        × (1 ≤ nlta)
+        × (1 ≤ n)
+        × (n ≤ length sq.now)
+        × (n ≤ length charfct.old)
+    }
+    ensures { length charfct.new ≡ length charfct.old }
+{
+    let csta = div64(1.0, usize_to_f64(nsta));
+    let clta = div64(1.0, usize_to_f64(nlta));
+    let one_minus_csta = sub64(1.0, csta);
+    let one_minus_clta = sub64(1.0, clta);
+    let mut sta: f64 = 0.0;
+    let mut lta: f64 = 0.0;
+    charfct[0] = 0.0;
+    let mut i: usize = 1;
+    while i < n {
+        let x2 = sq[i];
+        sta = add64(mul64(csta, x2), mul64(one_minus_csta, sta));
+        lta = add64(mul64(clta, x2), mul64(one_minus_clta, lta));
+        charfct[i] = div64(sta, lta);
+        i += 1;
+    }
+    let zero_end = if nlta < n { nlta } else { 0 };
+    let mut z: usize = 0;
+    while z < zero_end {
+        charfct[z] = 0.0;
+        z += 1;
+    }
+}
+
+/// Time-domain unnormalized cross-correlation across `corp_len = 2 * eff_lag + 1` lags.
+pub fn xcorr_lags_base(
+    tra1: &[f32],
+    tra2: &[f32],
+    corp: &mut [f64],
+    n: usize,
+    eff_lag: usize,
+    corp_len: usize,
+)
+    requires {
+        (eff_lag ≤ n)
+        × (corp_len ≡ 2 * eff_lag + 1)
+        × (n ≤ length tra1.now)
+        × (n ≤ length tra2.now)
+        × (corp_len ≤ length corp.old)
+    }
+    ensures { length corp.new ≡ length corp.old }
+{
+    let mut a: usize = 0;
+    while a < corp_len {
+        let mut acc: f64 = 0.0;
+        if eff_lag >= a {
+            let lag = eff_lag - a;
+            let len1 = n - lag;
+            let mut b1: usize = 0;
+            while b1 < len1 {
+                acc = add64(acc, f32_to_f64(mul32(tra2[b1 + lag], tra1[b1])));
+                b1 += 1;
+            }
+        } else {
+            let lag = a - eff_lag;
+            let len2 = n - lag;
+            let mut b2: usize = 0;
+            while b2 < len2 {
+                acc = add64(acc, f32_to_f64(mul32(tra1[b2 + lag], tra2[b2])));
+                b2 += 1;
+            }
+        }
+        corp[a] = acc;
+        a += 1;
+    }
+}
+
+#[test]
+fn test_obspy_base()
+    panics_only_if { ⊤ }
+{
+    let sq: [f64; 8] = [1.0; 8];
+    let mut out: [f64; 8] = [0.0; 8];
+    stalta_sq_base(&sq, &mut out, 8, 2, 4);
+    assert_eq!(out[3], 1.0);
+    assert_eq!(out[7], 1.0);
+    recstalta_sq_base(&sq, &mut out, 8, 2, 4);
+    assert_eq!(out[0], 0.0);
+    let t1: [f32; 4] = [1.0, 2.0, 3.0, 4.0];
+    let t2: [f32; 4] = [1.0, 2.0, 3.0, 4.0];
+    let mut corp: [f64; 3] = [0.0; 3];
+    xcorr_lags_base(&t1, &t2, &mut corp, 4, 1, 3);
+    assert_eq!(corp[1], 30.0);
+}

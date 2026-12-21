@@ -1,0 +1,126 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for proved `obspy_signal` baseline and AVX2 SIMD kernels.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn obspy_rattle_stalta_sq_base(
+    sq: &[f64],
+    charfct: &mut [f64],
+    n: usize,
+    nsta: usize,
+    nlta: usize,
+)
+    requires {
+        (1 ≤ nsta)
+        × (nsta ≤ nlta)
+        × (nlta ≤ n)
+        × (n ≤ length sq.now)
+        × (n ≤ length charfct.old)
+    }
+    ensures { length charfct.new ≡ length charfct.old }
+{
+    obspy_base::stalta_sq_base(sq, charfct, n, nsta, nlta);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn obspy_rattle_recstalta_sq_base(
+    sq: &[f64],
+    charfct: &mut [f64],
+    n: usize,
+    nsta: usize,
+    nlta: usize,
+)
+    requires {
+        (1 ≤ nsta)
+        × (1 ≤ nlta)
+        × (1 ≤ n)
+        × (n ≤ length sq.now)
+        × (n ≤ length charfct.old)
+    }
+    ensures { length charfct.new ≡ length charfct.old }
+{
+    obspy_base::recstalta_sq_base(sq, charfct, n, nsta, nlta);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn obspy_rattle_xcorr_lags_base(
+    tra1: &[f32],
+    tra2: &[f32],
+    corp: &mut [f64],
+    n: usize,
+    eff_lag: usize,
+    corp_len: usize,
+)
+    requires {
+        (eff_lag ≤ n)
+        × (corp_len ≡ 2 * eff_lag + 1)
+        × (n ≤ length tra1.now)
+        × (n ≤ length tra2.now)
+        × (corp_len ≤ length corp.old)
+    }
+    ensures { length corp.new ≡ length corp.old }
+{
+    obspy_base::xcorr_lags_base(tra1, tra2, corp, n, eff_lag, corp_len);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn obspy_rattle_stalta_sq_opt(
+    sq: &[f64],
+    charfct: &mut [f64],
+    n: usize,
+    nsta: usize,
+    nlta: usize,
+)
+    requires {
+        (1 ≤ nsta)
+        × (nsta ≤ nlta)
+        × (nlta ≤ n)
+        × (n ≤ length sq.now)
+        × (n ≤ length charfct.old)
+    }
+    ensures { length charfct.new ≡ length charfct.old }
+{
+    obspy_opt::stalta_sq_opt(sq, charfct, n, nsta, nlta);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn obspy_rattle_recstalta_sq_opt(
+    sq: &[f64],
+    charfct: &mut [f64],
+    n: usize,
+    nsta: usize,
+    nlta: usize,
+)
+    requires {
+        (1 ≤ nsta)
+        × (1 ≤ nlta)
+        × (1 ≤ n)
+        × (n ≤ length sq.now)
+        × (n ≤ length charfct.old)
+    }
+    ensures { length charfct.new ≡ length charfct.old }
+{
+    obspy_opt::recstalta_sq_opt(sq, charfct, n, nsta, nlta);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn obspy_rattle_xcorr_lags_opt(
+    tra1: &[f32],
+    tra2: &[f32],
+    corp: &mut [f64],
+    n: usize,
+    eff_lag: usize,
+    corp_len: usize,
+)
+    requires {
+        (eff_lag ≤ n)
+        × (corp_len ≡ 2 * eff_lag + 1)
+        × (n ≤ length tra1.now)
+        × (n ≤ length tra2.now)
+        × (corp_len ≤ length corp.old)
+    }
+    ensures { length corp.new ≡ length corp.old }
+{
+    obspy_opt::xcorr_lags_opt(tra1, tra2, corp, n, eff_lag, corp_len);
+}

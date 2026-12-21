@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "obspy_base",
+    deps = [
+        "//dsp_core",
+        "@rattle//library/std",
+    ],
+    visibility = ["//obspy_signal:__subpackages__"],
+)
+
+rattle_test(
+    name = "obspy_base_test",
+    size = "small",
+    crate = ":obspy_base",
+)

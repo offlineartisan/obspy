@@ -1,0 +1,33 @@
+-- 0-axiom Algebraic Seismic Trigger & Cross-Correlation Theorems over ℚ for `obspy_signal`.
+
+from Rattle.obspy_base.specs use rec_ema_q, telescoping_update_q, xcorr_term_q
+from RattleFloats.Solve.Rat use alike, atom, ring
+from reals.Rational.Rat use ℚ, 𝟘, 𝟙, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌, ◌*◌ as ◌*ℚ◌
+from std.Path use ◌≡◌
+
+-- 1. Recursive STA/LTA EMA exact steady-state fixed point on constant squared energy e.
+pub recstalta_fixed_point_q : (c e : ℚ) → rec_ema_q c e e ≡ e
+recstalta_fixed_point_q c e = ring (reify atom) unfold alike in tt
+
+-- 2. Recursive STA/LTA EMA linearity / superposition.
+pub recstalta_linear_q : (c e1 e2 s1 s2 : ℚ)
+    → rec_ema_q c (e1 +ℚ e2) (s1 +ℚ s2) ≡ rec_ema_q c e1 s1 +ℚ rec_ema_q c e2 s2
+recstalta_linear_q c e1 e2 s1 s2 = ring (reify atom) unfold alike in tt
+
+-- 3. Classic STA/LTA sliding window telescoping invariance on constant energy e.
+pub stalta_telescoping_const_q : (acc e : ℚ) → telescoping_update_q acc e e ≡ acc
+stalta_telescoping_const_q acc e = ring (reify atom) unfold alike in tt
+
+-- 4. Classic STA/LTA 2-step telescoping cancellation identity.
+pub stalta_telescoping_2step_q : (s0 x0 x1 x2 : ℚ)
+    → telescoping_update_q (telescoping_update_q s0 x1 x0) x2 x1 ≡ s0 +ℚ x2 -ℚ x0
+stalta_telescoping_2step_q s0 x0 x1 x2 = ring (reify atom) unfold alike in tt
+
+-- 5. Zero-lag cross-correlation term commutativity.
+pub xcorr_comm_q : (a b : ℚ) → xcorr_term_q a b ≡ xcorr_term_q b a
+xcorr_comm_q a b = ring (reify atom) unfold alike in tt
+
+-- 6. Cross-correlation bilinearity in first operand.
+pub xcorr_linear_q : (a1 a2 b : ℚ)
+    → xcorr_term_q (a1 +ℚ a2) b ≡ xcorr_term_q a1 b +ℚ xcorr_term_q a2 b
+xcorr_linear_q a1 a2 b = ring (reify atom) unfold alike in tt

@@ -10,6 +10,7 @@
 #define _USE_MATH_DEFINES
 
 #include <math.h>
+#include <stdlib.h>
 
 
 enum lanczos_window_type {
@@ -65,38 +66,97 @@ static double blackman_kernel(double x, int a) {
  *     a: The width of the taper in samples on either side.
  *     lanczos_window_type: Which taper window to choose.
  *
- * Output will be written to y_out.
+ * Output will be written to y_out. Returns 0 on success and 1 if the lookup
+ * table cannot be allocated.
+ *
+ * The kernels are the ones above, but sin and cos are not evaluated for every
+ * tap. With r the distance from x to the nearest integer, every tap sits at
+ * _x = r + k for an integer k. Therefore
+ *
+ *     sin(pi * _x) = (-1)^k * sin(pi * r)
+ *
+ * and the window follows from the angle addition formulas, using a table of
+ * cos(pi * k / a) and sin(pi * k / a). That leaves three sin/cos calls per
+ * output sample.
  */
-void lanczos_resample(double *y_in, double *y_out, double dt, double offset,
-                      int len_in, int len_out, int a,
-                      enum lanczos_window_type window) {
+int lanczos_resample(double *y_in, double *y_out, double dt, double offset,
+                     int len_in, int len_out, int a,
+                     enum lanczos_window_type window) {
 
-    int idx, i, m;
-    double x, _x;
+    int idx, i, m, k, above_half;
+    double x, _x, x_floor, r, sin_r, sin_ra, cos_ra;
+    double sin_x, sinc_x, sin_w, cos_w, taper, weight;
+    double *table, *cos_k, *sin_k;
+
+    /* k = m + above_half below, so the table covers [-a, a + 1]. */
+    table = malloc(2 * (2 * (size_t)a + 2) * sizeof(double));
+    if (table == NULL) {
+        return 1;
+    }
+    cos_k = table + a;
+    sin_k = cos_k + 2 * (size_t)a + 2;
+    for (k=-a; k<=a+1; k++) {
+        cos_k[k] = cos(M_PI * k / (double)a);
+        sin_k[k] = sin(M_PI * k / (double)a);
+    }
 
     for (idx=0; idx < len_out; idx++) {
         x = dt * idx + offset;
+        x_floor = floor(x);
+        /* Both subtractions are exact for x >= 0. */
+        r = x - x_floor;
+        above_half = r > 0.5;
+        if (above_half) {
+            r -= 1.0;
+        }
+        sin_r = sin(M_PI * r);
+        sin_ra = sin(M_PI * r / (double)a);
+        cos_ra = cos(M_PI * r / (double)a);
+
         for (m=-a; m<=a; m++) {
-            i = (int)floor(x) - m;
+            i = (int)x_floor - m;
             if (i < 0 || i >= len_in) {
                 continue;
             }
             _x = x - i;
             /* Apply kernel and sum up if within 'a' samples on either side. */
             if (-a <= _x && _x <= a) {
+                /* _x = r + k */
+                k = m + above_half;
+                /* sin(pi * _x) */
+                sin_x = (k & 1) ? -sin_r : sin_r;
+
                 if (window == LANCZOS) {
-                    y_out[idx] += y_in[i] * sinc(_x) * lanczos_kernel(_x, a);
+                    /* sinc(_x) * sinc(_x / a), with a single division */
+                    if (fabs(_x) < 1E-10) {
+                        weight = 1.0;
+                    }
+                    else {
+                        sin_w = sin_ra * cos_k[k] + cos_ra * sin_k[k];
+                        weight = sin_x * sin_w * a / (M_PI * M_PI * _x * _x);
+                    }
                 }
-                else if (window == HANNING) {
-                    y_out[idx] += y_in[i] * sinc(_x) * hanning_kernel(_x, a);
+                else if (window == HANNING || window == BLACKMAN) {
+                    sinc_x = fabs(_x) < 1E-10 ? 1.0 : sin_x / (M_PI * _x);
+                    cos_w = cos_ra * cos_k[k] - sin_ra * sin_k[k];
+                    if (window == HANNING) {
+                        taper = 0.5 * (1.0 + cos_w);
+                    }
+                    else {
+                        taper = 21.0 / 50.0 + 0.5 * cos_w +
+                                2.0 / 25.0 * (2.0 * cos_w * cos_w - 1.0);
+                    }
+                    weight = sinc_x * taper;
                 }
-                else if (window == BLACKMAN) {
-                    y_out[idx] += y_in[i] * sinc(_x) * blackman_kernel(_x, a);
+                else {
+                    continue;
                 }
+                y_out[idx] += y_in[i] * weight;
             }
         }
     }
-    return;
+    free(table);
+    return 0;
 }
 
 

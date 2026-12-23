@@ -5,10 +5,12 @@ The interpolation test suite for ObsPy.
 """
 import numpy as np
 import matplotlib.pyplot as plt
+import pytest
 
 from obspy.signal.interpolation import (lanczos_interpolation,
                                         calculate_lanczos_kernel,
                                         plot_lanczos_windows)
+from obspy.signal.headers import clibsignal
 
 
 class TestInterpolation:
@@ -47,6 +49,35 @@ class TestInterpolation:
         np.testing.assert_allclose(
             values["full_kernel"], np.sinc(x) * np.sinc(x / 5.0),
             atol=1E-9)
+
+    @pytest.mark.parametrize("a", [1, 2, 5, 20])
+    @pytest.mark.parametrize("code, window", [
+        (0, "lanczos"), (1, "hanning"), (2, "blackman")])
+    def test_lanczos_resample_against_direct_sum(self, a, code, window):
+        """
+        The C resampler derives its weights from a few sin/cos calls per output
+        sample. Compare it with the direct sum over the kernel that
+        calculate_lanczos_kernel() evaluates tap by tap.
+        """
+        data = np.random.RandomState(815).standard_normal(60)
+        # Output positions on samples, half way, just either side of half way
+        # and very close to samples, plus both ends of the input.
+        for dt, offset in [(1.0, 0.0), (1.0, 0.5), (1.0, 0.5000001),
+                           (1.0, 0.4999999), (1.0, 1E-12), (1.0, 1 - 1E-12),
+                           (1.0, 1E-9), (0.4, 0.0), (2.5, 0.3)]:
+            npts = int((len(data) - 1 - offset) / dt)
+            positions = dt * np.arange(npts) + offset
+            expected = [
+                np.sum(data * calculate_lanczos_kernel(
+                    position - np.arange(len(data)), a, window)["full_kernel"])
+                for position in positions]
+
+            output = np.zeros(npts)
+            status = clibsignal.lanczos_resample(
+                data, output, dt, offset, len(data), npts, a, code)
+
+            assert status == 0
+            np.testing.assert_allclose(output, expected, rtol=0, atol=1E-12)
 
     def test_lanczos_interpolation(self):
         """

@@ -12,6 +12,9 @@ Changes:
  - obspy.signal:
    * spectral estimation: add getter functions for rotational noise models
      (see #3732)
+   * Lanczos resampling is about five times faster for a=20. The C code now
+     derives the kernel weights from three sin/cos calls per output sample.
+     Results can differ from before in the last digits.
 
 1.5.2 (doi: 10.5281/zenodo.24314001)
 ====================================

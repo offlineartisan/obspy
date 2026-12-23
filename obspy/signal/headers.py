@@ -128,7 +128,7 @@ clibsignal.lanczos_resample.argtypes = [
     C.c_int,
     # window
     C.c_int]
-clibsignal.lanczos_resample.restype = None
+clibsignal.lanczos_resample.restype = C.c_int
 
 clibsignal.calculate_kernel.argtypes = [
     # double *x
